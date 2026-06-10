@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>皮克敏節奏配對遊戲</title>
+    <style>
+        :root {
+            /* 紅皮克敏風格 */
+            --p1-color: #ff4757;
+            --p1-dark: #5c0a12;
+            /* 藍皮克敏風格 */
+            --p2-color: #4a90e2;
+            --p2-dark: #0a1f3b;
+            
+            --bg-color: #1a2a1a; 
+            --text-light: #f0f0f0;
+            --gold: #f1c40f;
+            --danger: #ff4757;
+            --success: #2ed573;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            touch-action: manipulation; /* 防止雙擊放大，提升點擊反應 */
+        }
+
+        body {
+            margin: 0; padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-light);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh; height: 100dvh; /* 支援手機動態視窗高度 */
+            width: 100vw;
+        }
+
+        #game-container {
+            width: 100vw; height: 100dvh;
+            background-color: #0b140b;
+            position: relative;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+            display: flex; flex-direction: column;
+            background-image: radial-gradient(circle at 50% 50%, #1a2a1a 0%, #050a05 100%);
+        }
+
+        /* 桌機橫向畫面保持 16:9 */
+        @media (min-width: 768px) {
+            #game-container {
+                height: 56.25vw;
+                max-height: 100vh; max-width: 177.78vh;
+            }
+        }
+
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: none; flex-direction: column; justify-content: center; align-items: center;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 10;
+        }
+        .screen.active { display: flex; }
+
+        h1 { font-size: clamp(2rem, 5vw, 4rem); text-shadow: 0 0 15px var(--gold); margin-bottom: 10px; color: var(--gold); text-align: center;}
+        h2 { font-size: clamp(1.5rem, 3vw, 2.5rem); margin-bottom: 20px; }
+        p { font-size: clamp(1rem, 2vw, 1.5rem); line-height: 1.6; text-align: center; max-width: 90%; }
+
+        .btn-large {
+            font-size: clamp(1.5rem, 4vw, 2.5rem); padding: 15px 30px; margin: 20px;
+            background: linear-gradient(to bottom, #2ecc71, #27ae60);
+            color: #fff; border: 4px solid #fff; border-radius: 25px;
+            cursor: pointer; box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5); transition: transform 0.1s;
+        }
+        .btn-large:active { transform: scale(0.95); }
+
+        /* 手機直立版面對面排版 */
+        #battle-screen { display: none; width: 100%; height: 100%; flex-direction: column; }
+        #battle-screen.active { display: flex; }
+
+        .player-panel {
+            flex: 1; height: 50%; display: flex; flex-direction: column;
+            padding: 5px 10px; overflow: hidden;
+        }
+        
+        #p2-panel { order: 1; transform: rotate(180deg); background: radial-gradient(circle at top, var(--p2-dark) 0%, transparent 80%); border-bottom: 3px solid var(--p2-color); }
+        #p1-panel { order: 2; background: radial-gradient(circle at top, var(--p1-dark) 0%, transparent 80%); border-top: 3px solid var(--p1-color); }
+
+        /* 寬螢幕恢復左右排版 */
+        @media (min-width: 768px) {
+            #battle-screen { flex-direction: row; }
+            .player-panel { height: 100%; padding: 15px; }
+            #p2-panel { order: 2; transform: none; border-bottom: none; border-left: 4px solid var(--p2-color); }
+            #p1-panel { order: 1; border-top: none; border-right: 4px solid var(--p1-color); }
+        }
+
+        .header-stats {
+            display: flex; justify-content: space-between; font-size: clamp(1rem, 2vw, 1.5rem);
+            background: rgba(0,0,0,0.6); padding: 5px 10px; border-radius: 10px; margin-bottom: 5px;
+        }
+        .combo-text { color: var(--gold); font-weight: bold; }
+        .score-text { color: #fff; }
+
+        .battle-area { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+
+        .monster { font-size: clamp(3.5rem, 8vw, 8rem); filter: drop-shadow(0 0 15px rgba(0,0,0,0.8)); transition: transform 0.1s; margin: 0; }
+        .monster.hit { transform: translateX(-10px) rotate(-5deg) scale(0.9); filter: drop-shadow(0 0 30px white) brightness(1.5); }
+
+        .bar-container {
+            width: 90%; height: 16px; background: #333; border: 2px solid #fff; border-radius: 15px;
+            margin: 5px 0; overflow: hidden; position: relative;
+        }
+        @media (min-width: 768px) { .bar-container { height: 25px; margin: 10px 0; width: 80%; } }
+
+        .hp-bar { height: 100%; width: 100%; transition: width 0.3s; }
+        .monster-hp-bar { background: #8e44ad; } 
+        .player-hp-bar { background: var(--success); }
+        .bar-text { position: absolute; width: 100%; text-align: center; top: 0; font-size: clamp(0.7rem, 1.5vw, 1.2rem); font-weight: bold; line-height: 16px; text-shadow: 1px 1px 2px #000; }
+        @media (min-width: 768px) { .bar-text { top: 2px; line-height: 20px; } }
+
+        /* 題目區與動態輸入區 */
+        .question-area {
+            background: rgba(255,255,255,0.1); width: 100%; padding: 5px;
+            border-radius: 10px; text-align: center; margin-bottom: 5px; border: 2px solid #555;
+            display: flex; flex-direction: column; justify-content: center;
+        }
+        @media (min-width: 768px) { .question-area { padding: 15px; min-height: 160px; border-radius: 15px; margin-bottom: 10px; } }
+
+        .time-sig { font-size: clamp(1.2rem, 3vw, 2.5rem); font-weight: bold; color: var(--gold); margin-bottom: 2px; }
+        .note-display { font-size: clamp(2rem, 5vw, 3.5rem); font-family: 'Noto Music', 'Segoe UI Symbol', sans-serif; letter-spacing: 2px; }
+        @media (min-width: 768px) { .note-display { letter-spacing: 5px; } }
+        
+        .answer-zone {
+            display: inline-flex; gap: 5px; vertical-align: middle; min-width: 40px;
+            justify-content: center; align-items: flex-end; padding: 0 5px;
+        }
+        .blank { width: clamp(30px, 5vw, 60px); height: clamp(30px, 5vw, 60px); border-bottom: 3px solid #fff; display: inline-block; }
+        .filled { color: var(--gold); border-bottom: 3px solid var(--gold); padding: 0 5px; display: inline-block; }
+        @media (min-width: 768px) { .blank { border-bottom: 4px solid #fff; } .filled { border-bottom: 4px solid var(--gold); } }
+
+        /* 按鍵區縮放 */
+        .controls { display: flex; flex-direction: column; gap: 5px; }
+        @media (min-width: 768px) { .controls { gap: 10px; } }
+
+        .note-buttons { display: flex; justify-content: space-around; gap: 5px; }
+        .note-btn {
+            flex: 1; height: 50px; background: rgba(0,0,0,0.5); color: #fff;
+            border: 2px solid #666; border-radius: 8px; font-size: 1.5rem;
+            font-family: 'Noto Music', 'Segoe UI Symbol', sans-serif; cursor: pointer;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0;
+        }
+        .note-btn span { font-size: 0.7rem; font-family: sans-serif; margin-top: 2px; color: #aaa; }
+        @media (min-width: 768px) {
+            .note-btn { height: 90px; border: 3px solid #666; border-radius: 12px; font-size: 3rem; }
+            .note-btn span { font-size: 1rem; margin-top: 5px; }
+        }
+
+        .note-btn:active { background: #444; }
+        #p1-panel .note-btn { border-color: var(--p1-color); }
+        #p2-panel .note-btn { border-color: var(--p2-color); }
+
+        .action-buttons { display: flex; gap: 10px; margin-top: 2px; }
+        .action-btn {
+            flex: 1; height: 40px; font-size: 1.2rem; font-weight: bold;
+            border-radius: 8px; border: none; cursor: pointer; color: white;
+        }
+        @media (min-width: 768px) { .action-buttons { margin-top: 5px; gap: 15px; } .action-btn { height: 70px; font-size: 2rem; border-radius: 12px; } }
+
+        .btn-cancel { background: #636e72; }
+        .btn-cancel:active { background: #2d3436; }
+        .btn-confirm { background: var(--success); }
+        .btn-confirm:active { background: #218c53; }
+        .btn-confirm:disabled { background: #444; color: #888; cursor: not-allowed; }
+
+        .floating-controls { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; z-index: 100; }
+        .icon-btn { background: rgba(0,0,0,0.6); border: 2px solid #fff; color: #fff; border-radius: 50%; width: 40px; height: 40px; font-size: 1.2rem; cursor: pointer; }
+        @media (min-width: 768px) { .floating-controls { gap: 20px; } .icon-btn { width: 50px; height: 50px; font-size: 1.5rem; } }
+
+        /* 結果畫面調整 */
+        .result-stats { display: flex; flex-direction: column; gap: 15px; margin-top: 15px; width: 90%; max-height: 60vh; overflow-y: auto; align-items: center; }
+        .stat-box { background: rgba(0,0,0,0.6); padding: 15px; border-radius: 15px; text-align: center; border: 3px solid #fff; width: 100%; max-width: 400px; }
+        .stat-box h3 { font-size: 1.5rem; margin-top: 0; margin-bottom: 10px; }
+        #p1-stat { border-color: var(--p1-color); }
+        #p2-stat { border-color: var(--p2-color); }
+        .stat-item { font-size: 1.2rem; margin: 5px 0; }
+        .stat-item span { font-weight: bold; color: var(--gold); font-size: 1.5rem; }
+
+        @media (min-width: 768px) {
+            .result-stats { flex-direction: row; gap: 50px; margin-top: 30px; width: auto; overflow-y: visible; }
+            .stat-box { padding: 30px; border-radius: 20px; min-width: 300px; }
+            .stat-box h3 { font-size: 2.5rem; }
+            .stat-item { font-size: 1.8rem; margin: 15px 0; }
+            .stat-item span { font-size: 2.2rem; }
+        }
+
+        .floating-dmg {
+            position: absolute; font-size: clamp(1.5rem, 4vw, 3rem); font-weight: bold; color: #ff9f43; text-shadow: 2px 2px 0 #000;
+            pointer-events: none; animation: floatUp 1s ease-out forwards; z-index: 20;
+        }
+        @keyframes floatUp { 0% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-80px) scale(1.5); } }
+        
+        /* 避免說明文字過長需要捲動 */
+        #start-content {
+            background: rgba(0,0,0,0.7); padding: 20px; border-radius: 15px; border: 2px solid #2ecc71; text-align: left;
+            max-height: 50vh; overflow-y: auto; width: 90%; max-width: 600px;
+        }
+        @media (min-width: 768px) { #start-content { padding: 30px; border-radius: 20px; max-height: none; } }
+
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="floating-controls" id="sys-controls" style="display:none;">
+        <button class="icon-btn" onclick="toggleMute()" id="mute-btn">🔊</button>
+        <button class="icon-btn" onclick="toggleFullscreen()">⛶</button>
+    </div>
+
+    <div id="start-screen" class="screen active">
+        <h1>皮克敏節奏配對遊戲 🌱</h1>
+        <div id="start-content">
+            <h2>📜 遊戲說明</h2>
+            <p>1. 這是雙人對戰！左邊(下)是**紅皮克敏** 🔴，右邊(上)是**藍皮克敏** 🔵。<br>
+               2. 根據題目顯示的**拍號**（2/4, 3/4, 4/4），選擇正確的音符填入。<br>
+               3. 💡 <b>重點：</b>支援數學拍子！缺 2 拍的空位，你可以填 1 個二分音符，也能連按 2 個四分音符。<br>
+               4. 答對可攻擊原生生物 🐞！連續答對 3 題可補血並增加攻擊力。<br>
+               5. 學生需先按音符，確認無誤後點擊「確定」送出，選錯可按「取消」重來。<br>
+               6. 遊戲直到一方 HP 歸零，或完成 30 題挑戰為止。</p>
+        </div>
+        <button class="btn-large" onclick="startGame()">帶領皮克敏出發！</button>
+    </div>
+
+    <div id="battle-screen">
+        <div id="p1-panel" class="player-panel">
+            <div class="header-stats">
+                <span class="score-text">紅皮克敏 🔴: <span id="p1-score">0</span></span>
+                <span class="combo-text" id="p1-combo">Combo: 0</span>
+            </div>
+            
+            <div class="battle-area" id="p1-battle">
+                <div class="bar-container">
+                    <div class="hp-bar monster-hp-bar" id="p1-monster-hp-bar"></div>
+                    <div class="bar-text">原生生物 HP <span id="p1-monster-hp">50/50</span></div>
+                </div>
+                <div class="monster" id="p1-monster">🐞</div>
+                <div class="bar-container">
+                    <div class="hp-bar player-hp-bar" id="p1-hp-bar" style="background:var(--p1-color)"></div>
+                    <div class="bar-text">皮克敏 HP <span id="p1-hp">100/100</span></div>
+                </div>
+            </div>
+
+            <div class="question-area">
+                <div class="time-sig" id="p1-time-sig">4/4</div>
+                <div class="note-display" id="p1-question"></div>
+            </div>
+
+            <div class="controls">
+                <div class="note-buttons">
+                    <button class="note-btn" onclick="inputNote(1, '♩', 1)">♩<span>四分</span></button>
+                    <button class="note-btn" onclick="inputNote(1, '𝅗𝅥', 2)">𝅗𝅥<span>二分</span></button>
+                    <button class="note-btn" onclick="inputNote(1, '♫', 1)">♫<span>八分x2</span></button>
+                    <button class="note-btn" onclick="inputNote(1, '𝄽', 1)">𝄽<span>休止</span></button>
+                    <button class="note-btn" onclick="inputNote(1, '𝅝', 4)">𝅝<span>全音符</span></button>
+                </div>
+                <div class="action-buttons">
+                    <button class="action-btn btn-cancel" onclick="clearInput(1)">取消 ✖</button>
+                    <button class="action-btn btn-confirm" id="p1-confirm" onclick="submitAnswer(1)" disabled>確定 ✔</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="p2-panel" class="player-panel">
+            <div class="header-stats">
+                <span class="score-text">藍皮克敏 🔵: <span id="p2-score">0</span></span>
+                <span class="combo-text" id="p2-combo">Combo: 0</span>
+            </div>
+            
+            <div class="battle-area" id="p2-battle">
+                <div class="bar-container">
+                    <div class="hp-bar monster-hp-bar" id="p2-monster-hp-bar"></div>
+                    <div class="bar-text">原生生物 HP <span id="p2-monster-hp">50/50</span></div>
+                </div>
+                <div class="monster" id="p2-monster">🐛</div>
+                <div class="bar-container">
+                    <div class="hp-bar player-hp-bar" id="p2-hp-bar" style="background:var(--p2-color)"></div>
+                    <div class="bar-text">皮克敏 HP <span id="p2-hp">100/100</span></div>
+                </div>
+            </div>
+
+            <div class="question-area">
+                <div class="time-sig" id="p2-time-sig">3/4</div>
+                <div class="note-display" id="p2-question"></div>
+            </div>
+
+            <div class="controls">
+                <div class="note-buttons">
+                    <button class="note-btn" onclick="inputNote(2, '♩', 1)">♩<span>四分</span></button>
+                    <button class="note-btn" onclick="inputNote(2, '𝅗𝅥', 2)">𝅗𝅥<span>二分</span></button>
+                    <button class="note-btn" onclick="inputNote(2, '♫', 1)">♫<span>八分x2</span></button>
+                    <button class="note-btn" onclick="inputNote(2, '𝄽', 1)">𝄽<span>休止</span></button>
+                    <button class="note-btn" onclick="inputNote(2, '𝅝', 4)">𝅝<span>全音符</span></button>
+                </div>
+                <div class="action-buttons">
+                    <button class="action-btn btn-cancel" onclick="clearInput(2)">取消 ✖</button>
+                    <button class="action-btn btn-confirm" id="p2-confirm" onclick="submitAnswer(2)" disabled>確定 ✔</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="result-screen" class="screen">
+        <h1 id="winner-title">探險結束！</h1>
+        <div class="result-stats">
+            <div class="stat-box" id="p1-stat">
+                <h3>紅皮克敏 🔴</h3>
+                <div class="stat-item">總分: <span id="r-p1-score">0</span></div>
+                <div class="stat-item">擊退生物: <span id="r-p1-kills">0</span></div>
+                <div class="stat-item" style="color:var(--success)">答對: <span id="r-p1-correct">0</span></div>
+                <div class="stat-item" style="color:var(--danger)">答錯: <span id="r-p1-wrong">0</span></div>
+            </div>
+            <div class="stat-box" id="p2-stat">
+                <h3>藍皮克敏 🔵</h3>
+                <div class="stat-item">總分: <span id="r-p2-score">0</span></div>
+                <div class="stat-item">擊退生物: <span id="r-p2-kills">0</span></div>
+                <div class="stat-item" style="color:var(--success)">答對: <span id="r-p2-correct">0</span></div>
+                <div class="stat-item" style="color:var(--danger)">答錯: <span id="r-p2-wrong">0</span></div>
+            </div>
+        </div>
+        <button class="btn-large" onclick="location.reload()">重新探索</button>
+    </div>
+</div>
+
+<script>
+    // 音效系統
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    let isMuted = false;
+
+    function playSound(type) {
+        if (isMuted) return;
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        osc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+
+        const now = audioCtx.currentTime;
+        if (type === 'correct') {
+            osc.type = 'sine'; osc.frequency.setValueAtTime(523.25, now); osc.frequency.setValueAtTime(659.25, now + 0.1); osc.frequency.setValueAtTime(783.99, now + 0.2);
+            gainNode.gain.setValueAtTime(0.3, now); gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+            osc.start(now); osc.stop(now + 0.4);
+        } else if (type === 'wrong') {
+            osc.type = 'sawtooth'; osc.frequency.setValueAtTime(150, now);
+            gainNode.gain.setValueAtTime(0.3, now); gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+            osc.start(now); osc.stop(now + 0.3);
+        } else if (type === 'attack') {
+            const bufferSize = audioCtx.sampleRate * 0.2; const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate); const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+            const noise = audioCtx.createBufferSource(); noise.buffer = buffer;
+            const noiseFilter = audioCtx.createBiquadFilter(); noiseFilter.type = 'lowpass'; noiseFilter.frequency.value = 1000;
+            noise.connect(noiseFilter); noiseFilter.connect(gainNode);
+            gainNode.gain.setValueAtTime(0.5, now); gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+            noise.start(now);
+        } else if (type === 'win') {
+            osc.type = 'square'; osc.frequency.setValueAtTime(440, now); osc.frequency.setValueAtTime(554.37, now + 0.15); osc.frequency.setValueAtTime(659.25, now + 0.3); osc.frequency.setValueAtTime(880, now + 0.45);
+            gainNode.gain.setValueAtTime(0.2, now); gainNode.gain.linearRampToValueAtTime(0, now + 1);
+            osc.start(now); osc.stop(now + 1);
+        }
+    }
+
+    function toggleMute() { isMuted = !isMuted; document.getElementById('mute-btn').innerText = isMuted ? '🔇' : '🔊'; }
+    function toggleFullscreen() { if (!document.fullscreenElement) { document.documentElement.requestFullscreen(); } else { document.exitFullscreen(); } }
+
+    // 題庫生成
+    const questionDB = [
+        { ts: "2/4", q: "___ ♩", missingBeats: 1 }, { ts: "2/4", q: "♩ ___", missingBeats: 1 },
+        { ts: "2/4", q: "___ ___", missingBeats: 2 }, { ts: "2/4", q: "♫ ___", missingBeats: 1 },
+        { ts: "2/4", q: "___ ♫", missingBeats: 1 }, { ts: "2/4", q: "𝄽 ___", missingBeats: 1 },
+        { ts: "2/4", q: "___ 𝄽", missingBeats: 1 }, { ts: "2/4", q: "___", missingBeats: 2 },
+        { ts: "2/4", q: "___ ♫", missingBeats: 1 }, { ts: "2/4", q: "♫ ___", missingBeats: 1 },
+        
+        { ts: "3/4", q: "♩ ___ ♩", missingBeats: 1 }, { ts: "3/4", q: "𝅗𝅥 ___", missingBeats: 1 },
+        { ts: "3/4", q: "___ 𝅗𝅥", missingBeats: 1 }, { ts: "3/4", q: "___ ♩ ♩", missingBeats: 1 },
+        { ts: "3/4", q: "♩ ♩ ___", missingBeats: 1 }, { ts: "3/4", q: "___ ___ ♩", missingBeats: 2 },
+        { ts: "3/4", q: "♩ ___ ___", missingBeats: 2 }, { ts: "3/4", q: "___ ♫ ♩", missingBeats: 1 },
+        { ts: "3/4", q: "♫ ___ ♫", missingBeats: 1 }, { ts: "3/4", q: "___ ___", missingBeats: 3 },
+        
+        { ts: "4/4", q: "___ 𝅗𝅥 ♩", missingBeats: 1 }, { ts: "4/4", q: "𝅗𝅥 ___", missingBeats: 2 },
+        { ts: "4/4", q: "___", missingBeats: 4 }, { ts: "4/4", q: "♩ ___ ___ ♩", missingBeats: 2 },
+        { ts: "4/4", q: "___ 𝄽 𝅗𝅥", missingBeats: 1 }, { ts: "4/4", q: "♫ ♫ ___ 𝅗𝅥", missingBeats: 1 },
+        { ts: "4/4", q: "𝅗𝅥 ___ ___", missingBeats: 2 }, { ts: "4/4", q: "___ ♩ ♩ ♩", missingBeats: 1 },
+        { ts: "4/4", q: "___ ___", missingBeats: 4 }, { ts: "4/4", q: "♩ ♩ ___ ___", missingBeats: 2 }
+    ];
+
+    const monsters = ['🐞', '🐛', '🐌', '🐸', '🕷️', '🪲', '🦟', '🦋', '🦂', '🪱'];
+
+    class Player {
+        constructor(id) {
+            this.id = id; this.hp = 100; this.score = 0; this.combo = 0;
+            this.correctCount = 0; this.wrongCount = 0; this.kills = 0;
+            this.monsterHp = 50; this.maxMonsterHp = 50; this.isBuffed = false;
+            this.questionsPlayed = 0; this.currentQ = null; this.inputs = [];
+            this.qPool = [...questionDB].sort(() => Math.random() - 0.5);
+            this.gameOver = false;
+        }
+    }
+
+    let p1, p2;
+
+    function startGame() {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        document.getElementById('start-screen').classList.remove('active');
+        document.getElementById('battle-screen').classList.add('active');
+        document.getElementById('sys-controls').style.display = 'flex';
+        
+        p1 = new Player(1); p2 = new Player(2);
+        loadNextQuestion(p1); loadNextQuestion(p2);
+        updateUI(p1); updateUI(p2);
+    }
+
+    function loadNextQuestion(player) {
+        if (player.questionsPlayed >= 30 || player.hp <= 0) {
+            player.gameOver = true; checkGlobalGameOver(); return;
+        }
+        player.currentQ = player.qPool[player.questionsPlayed];
+        player.inputs = [];
+        player.questionsPlayed++;
+        renderQuestion(player);
+    }
+
+    function renderQuestion(player) {
+        document.getElementById(`p${player.id}-time-sig`).innerText = player.currentQ.ts;
+        let qText = player.currentQ.q;
+        
+        let blanksMatch = qText.match(/(___\s*)+/);
+        let html = qText;
+        
+        if (blanksMatch) {
+            let zoneContent = '';
+            if (player.inputs.length > 0) {
+                zoneContent = player.inputs.map(inp => `<span class="filled">${inp.symbol}</span>`).join('');
+            } else {
+                let count = blanksMatch[0].match(/___/g).length;
+                zoneContent = Array(count).fill(`<span class="blank"></span>`).join('');
+            }
+            html = qText.replace(/(___\s*)+/g, `<div class="answer-zone">${zoneContent}</div>`);
+        }
+        
+        document.getElementById(`p${player.id}-question`).innerHTML = html;
+        document.getElementById(`p${player.id}-confirm`).disabled = player.inputs.length === 0;
+    }
+
+    function inputNote(playerId, symbol, beats) {
+        let player = playerId === 1 ? p1 : p2;
+        if (player.inputs.length < 5) {
+            player.inputs.push({ symbol, beats });
+            renderQuestion(player);
+        }
+    }
+
+    function clearInput(playerId) {
+        let player = playerId === 1 ? p1 : p2;
+        player.inputs = [];
+        renderQuestion(player);
+    }
+
+    function submitAnswer(playerId) {
+        let player = playerId === 1 ? p1 : p2;
+        if (player.inputs.length === 0) return;
+
+        let totalInputBeats = player.inputs.reduce((sum, note) => sum + note.beats, 0);
+        
+        if (totalInputBeats === player.currentQ.missingBeats) {
+            playSound('correct'); setTimeout(() => playSound('attack'), 200);
+            
+            player.correctCount++; player.combo++;
+            let damage = player.isBuffed ? 40 : 20;
+            player.isBuffed = false;
+
+            if (player.combo % 3 === 0) {
+                player.hp = Math.min(100, player.hp + 20);
+                player.isBuffed = true;
+                showFloatingText(playerId, "攻擊提升!", "#2ed573");
+            }
+
+            player.monsterHp -= damage; player.score += damage;
+            
+            const monsterEl = document.getElementById(`p${playerId}-monster`);
+            monsterEl.classList.add('hit');
+            showFloatingText(playerId, `-${damage}`, "#ff9f43");
+            setTimeout(() => monsterEl.classList.remove('hit'), 200);
+
+            if (player.monsterHp <= 0) {
+                player.kills++;
+                player.maxMonsterHp = 50 + (player.kills * 10);
+                player.monsterHp = player.maxMonsterHp;
+                document.getElementById(`p${playerId}-monster`).innerText = monsters[Math.floor(Math.random() * monsters.length)];
+            }
+        } else {
+            playSound('wrong');
+            player.wrongCount++; player.combo = 0; player.isBuffed = false;
+            player.hp -= 15;
+            showFloatingText(playerId, "-15 HP", "#ff4757");
+        }
+
+        updateUI(player);
+        setTimeout(() => { loadNextQuestion(player); }, 600);
+    }
+
+    function showFloatingText(playerId, text, color) {
+        const battleArea = document.getElementById(`p${playerId}-battle`);
+        const floatEl = document.createElement('div');
+        floatEl.className = 'floating-dmg'; floatEl.style.color = color; floatEl.innerText = text;
+        battleArea.appendChild(floatEl);
+        setTimeout(() => floatEl.remove(), 1000);
+    }
+
+    function updateUI(player) {
+        const pId = player.id;
+        document.getElementById(`p${pId}-score`).innerText = player.score;
+        document.getElementById(`p${pId}-combo`).innerText = `Combo: ${player.combo}`;
+        
+        const pHPPercent = Math.max(0, (player.hp / 100) * 100);
+        document.getElementById(`p${pId}-hp-bar`).style.width = `${pHPPercent}%`;
+        document.getElementById(`p${pId}-hp`).innerText = `${Math.max(0, player.hp)}/100`;
+
+        const mHPPercent = Math.max(0, (player.monsterHp / player.maxMonsterHp) * 100);
+        document.getElementById(`p${pId}-monster-hp-bar`).style.width = `${mHPPercent}%`;
+        document.getElementById(`p${pId}-monster-hp`).innerText = `${Math.max(0, player.monsterHp)}/${player.maxMonsterHp}`;
+
+        if (player.hp <= 0) { player.gameOver = true; checkGlobalGameOver(); }
+    }
+
+    function checkGlobalGameOver() {
+        if (p1.gameOver || p2.gameOver) { setTimeout(showResultScreen, 1000); }
+    }
+
+    function showResultScreen() {
+        playSound('win');
+        document.getElementById('battle-screen').classList.remove('active');
+        document.getElementById('sys-controls').style.display = 'none';
+        document.getElementById('result-screen').classList.add('active');
+
+        let title = "和平落幕！";
+        if (p1.hp > 0 && p2.hp <= 0) title = "紅皮克敏勝利！🔴";
+        else if (p2.hp > 0 && p1.hp <= 0) title = "藍皮克敏勝利！🔵";
+        else if (p1.score > p2.score) title = "紅皮克敏分數較高！🔴";
+        else if (p2.score > p1.score) title = "藍皮克敏分數較高！🔵";
+        document.getElementById('winner-title').innerText = title;
+
+        document.getElementById('r-p1-score').innerText = p1.score; document.getElementById('r-p1-kills').innerText = p1.kills;
+        document.getElementById('r-p1-correct').innerText = p1.correctCount; document.getElementById('r-p1-wrong').innerText = p1.wrongCount;
+        document.getElementById('r-p2-score').innerText = p2.score; document.getElementById('r-p2-kills').innerText = p2.kills;
+        document.getElementById('r-p2-correct').innerText = p2.correctCount; document.getElementById('r-p2-wrong').innerText = p2.wrongCount;
+    }
+</script>
+
+</body>
+</html>
